@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Student Attendance</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f4f6;
+      padding: 18px;
+      margin: 0;
+      color: #111827;
+    }
+
+    .container { max-width: 450px; margin: 35px auto; }
+
+    .card {
+      background: white;
+      padding: 25px;
+      border-radius: 15px;
+      box-shadow: 0 3px 15px #00000010;
+    }
+
+    input, button {
+      width: 100%;
+      padding: 14px;
+      margin-top: 12px;
+      font-size: 16px;
+      border-radius: 9px;
+    }
+
+    input { border: 1px solid #ddd; }
+
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button:disabled { background: #999; }
+
+    #message {
+      margin-top: 20px;
+      text-align: center;
+      font-weight: bold;
+      line-height: 1.5;
+      white-space: pre-line;
+    }
+
+    .success { color: #16a34a; }
+    .error { color: #dc2626; }
+
+    .info {
+      background: #eff6ff;
+      padding: 12px;
+      border-radius: 8px;
+      margin-bottom: 15px;
+      line-height: 1.5;
+    }
+
+    .brand { text-align: center; color: #2563eb; font-weight: bold; }
+  </style>
+</head>
+
+<body>
+
+<div class="container">
+  <div class="card">
+
+    <div class="brand">PROWEXA</div>
+    <h1 style="text-align:center">📚 Attendance</h1>
+
+    <div class="info">
+      Scan the classroom QR code to mark your attendance.
+      Please enter your registered Student ID.
+    </div>
+
+    <label for="studentId"><b>Student ID</b></label>
+    <input type="text" id="studentId" placeholder="Enter your Student ID" autocomplete="off">
+
+    <button id="submitBtn" onclick="submitAttendance()">Submit Attendance</button>
+
+    <div id="message"></div>
+
+  </div>
+</div>
+
+<script>
+
+// >>> APNA APPS SCRIPT /exec URL YAHAN DAALO <<<
+const API_URL = "https://script.google.com/macros/s/AKfycbyrP5gHvprPlUMnk8owZ6cV7wYu2ftKVXtJjYs_i1P3FfvOdMp-oVuKN1aZKWh1oVDkNg/exec";
+
+// Ye page Google ke bahar hai, isliye normal URL params kaam karte hain
+const params = new URLSearchParams(window.location.search);
+const sessionId = params.get("session");
+const token = params.get("token");
+
+function showMessage(message, type) {
+  const el = document.getElementById("message");
+  el.innerText = message;
+  el.className = type || "";
+}
+
+if (!sessionId || !token) {
+  document.getElementById("submitBtn").disabled = true;
+  showMessage("Invalid QR code. Please scan the classroom QR again.", "error");
+}
+
+function submitAttendance() {
+  const studentId = document.getElementById("studentId").value.trim();
+
+  if (!sessionId || !token) {
+    showMessage("Invalid QR code. Please scan the classroom QR again.", "error");
+    return;
+  }
+
+  if (!studentId) {
+    showMessage("Please enter your Student ID.", "error");
+    return;
+  }
+
+  const button = document.getElementById("submitBtn");
+  button.disabled = true;
+  button.innerText = "Submitting...";
+  showMessage("Please wait while your attendance is verified...", "");
+
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      function (pos) {
+        sendAttendance(studentId, pos.coords.latitude, pos.coords.longitude);
+      },
+      function () {
+        // GPS fail hone par bhi attendance block nahi hoti (MVP)
+        sendAttendance(studentId, "", "");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  } else {
+    sendAttendance(studentId, "", "");
+  }
+}
+
+function sendAttendance(studentId, latitude, longitude) {
+  const button = document.getElementById("submitBtn");
+
+  fetch(API_URL, {
+    method: "POST",
+    // text/plain rakhne se CORS preflight nahi hota (Apps Script ke liye zaroori)
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      session: sessionId,
+      token: token,
+      studentId: studentId,
+      latitude: latitude,
+      longitude: longitude
+    })
+  })
+    .then(function (res) { return res.json(); })
+    .then(function (data) {
+      if (!data.ok) {
+        throw new Error(data.error || "Something went wrong.");
+      }
+
+      const r = data.result;
+      button.disabled = true;
+      button.innerText = "Attendance Submitted";
+
+      showMessage(
+        "✓ Attendance marked successfully!\n\n" +
+        "Name: " + r.studentName + "\n" +
+        "Student ID: " + r.studentId + "\n" +
+        "Time: " + r.time,
+        "success"
+      );
+    })
+    .catch(function (err) {
+      button.disabled = false;
+      button.innerText = "Submit Attendance";
+      showMessage(err.message || "Network error. Please try again.", "error");
+    });
+}
+
+</script>
+
+</body>
+</html>
