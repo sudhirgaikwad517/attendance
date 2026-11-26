@@ -66,22 +66,6 @@
 
     .note { font-size: 13px; color: #6b7280; margin-top: 14px; line-height: 1.4; text-align: center; }
 
-    .hidden { display: none; }
-
-    .chromeBtn {
-      display: block;
-      text-align: center;
-      background: #16a34a;
-      color: white;
-      text-decoration: none;
-      font-weight: bold;
-      padding: 14px;
-      border-radius: 9px;
-      margin-top: 14px;
-    }
-
-    .chromeBtn.hidden { display: none; }
-
     .brand { text-align: center; color: #2563eb; font-weight: bold; }
   </style>
 </head>
@@ -106,12 +90,8 @@
 
     <div id="message"></div>
 
-    <a id="openChrome" class="chromeBtn hidden" href="#">Open in Chrome</a>
-
     <div class="note">
-      Your Student ID is linked to this phone after your first attendance.
-      Always use the same phone and browser, and keep Location turned on.
-      <br>Device code: <b id="deviceCode">-</b>
+      Please keep Location turned on and allow location access.
     </div>
 
   </div>
@@ -121,8 +101,6 @@
 
 // Apps Script web app /exec URL
 const API_URL = "https://script.google.com/macros/s/AKfycbyrP5gHvprPlUMnk8owZ6cV7wYu2ftKVXtJjYs_i1P3FfvOdMp-oVuKN1aZKWh1oVDkNg/exec";
-
-const DEVICE_KEY = "Shine TCS_device_id";
 
 const params = new URLSearchParams(window.location.search);
 const sessionId = params.get("session");
@@ -134,81 +112,7 @@ function showMessage(message, type) {
   el.className = type || "";
 }
 
-// A random ID saved in this browser (localStorage + cookie backup),
-// used to identify the student's phone
-function readCookie(name) {
-  const m = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-  return m ? decodeURIComponent(m[1]) : "";
-}
-
-function writeCookie(name, value) {
-  document.cookie = name + "=" + encodeURIComponent(value) +
-    "; max-age=" + (60 * 60 * 24 * 365 * 5) + "; path=/; SameSite=Lax; Secure";
-}
-
-function getDeviceId() {
-  let id = "";
-
-  try { id = localStorage.getItem(DEVICE_KEY) || ""; } catch (e) {}
-  if (!id) id = readCookie(DEVICE_KEY);
-
-  if (!id) {
-    id = (window.crypto && crypto.randomUUID)
-      ? crypto.randomUUID()
-      : "d-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
-  }
-
-  try { localStorage.setItem(DEVICE_KEY, id); } catch (e) {}
-  try { writeCookie(DEVICE_KEY, id); } catch (e) {}
-
-  return id;
-}
-
-// In-app browsers (Google app / Lens, WhatsApp, Instagram, Facebook...)
-// do not keep saved data, so the device check fails there.
-function isInAppBrowser() {
-  const ua = navigator.userAgent || "";
-  return /GSA\/|; wv\)|FBAN|FBAV|Instagram|Line\/|Snapchat|WhatsApp/i.test(ua);
-}
-
-function isAndroid() {
-  return /Android/i.test(navigator.userAgent || "");
-}
-
-function chromeIntentUrl() {
-  return "intent://" + location.href.replace(/^https?:\/\//, "") +
-    "#Intent;scheme=https;package=com.android.chrome;end";
-}
-
-const IN_APP = isInAppBrowser();
-
-if (IN_APP) {
-  document.getElementById("submitBtn").disabled = true;
-  document.getElementById("studentId").disabled = true;
-
-  if (isAndroid()) {
-    document.getElementById("openChrome").classList.remove("hidden");
-    document.getElementById("openChrome").href = chromeIntentUrl();
-    showMessage("Please open this page in Chrome to mark your attendance.", "error");
-
-    // Try to switch to Chrome automatically
-    setTimeout(function () { location.href = chromeIntentUrl(); }, 300);
-  } else {
-    showMessage(
-      "Please open this page in Safari or Chrome.\n" +
-      "Tap the menu (⋯ or ⋮) and choose \"Open in Safari\" / \"Open in browser\".",
-      "error"
-    );
-  }
-}
-
-(function () {
-  const id = getDeviceId();
-  document.getElementById("deviceCode").innerText =
-    id ? id.replace(/-/g, "").slice(-6).toUpperCase() : "unavailable";
-})();
-
-if (!IN_APP && (!sessionId || !token)) {
+if (!sessionId || !token) {
   document.getElementById("submitBtn").disabled = true;
   showMessage("Invalid QR code. Please scan the classroom QR code again.", "error");
 }
@@ -226,13 +130,6 @@ function submitAttendance() {
     return;
   }
 
-  const deviceId = getDeviceId();
-
-  if (IN_APP) {
-    showMessage("Please open this page in Chrome or Safari to mark your attendance.", "error");
-    return;
-  }
-
   const button = document.getElementById("submitBtn");
   button.disabled = true;
   button.innerText = "Submitting...";
@@ -242,20 +139,20 @@ function submitAttendance() {
     navigator.geolocation.getCurrentPosition(
       function (pos) {
         showMessage("Verifying your attendance...", "");
-        sendAttendance(studentId, pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, deviceId);
+        sendAttendance(studentId, pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
       },
       function () {
         // Send without location; the server rejects it if the class requires location
-        sendAttendance(studentId, "", "", "", deviceId);
+        sendAttendance(studentId, "", "", "");
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   } else {
-    sendAttendance(studentId, "", "", "", deviceId);
+    sendAttendance(studentId, "", "", "");
   }
 }
 
-function sendAttendance(studentId, latitude, longitude, accuracy, deviceId) {
+function sendAttendance(studentId, latitude, longitude, accuracy) {
   const button = document.getElementById("submitBtn");
 
   fetch(API_URL, {
@@ -268,8 +165,7 @@ function sendAttendance(studentId, latitude, longitude, accuracy, deviceId) {
       studentId: studentId,
       latitude: latitude,
       longitude: longitude,
-      accuracy: accuracy,
-      deviceId: deviceId
+      accuracy: accuracy
     })
   })
     .then(function (res) { return res.json(); })
