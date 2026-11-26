@@ -64,6 +64,8 @@
       line-height: 1.5;
     }
 
+    .note { font-size: 13px; color: #6b7280; margin-top: 14px; line-height: 1.4; text-align: center; }
+
     .brand { text-align: center; color: #2563eb; font-weight: bold; }
   </style>
 </head>
@@ -88,15 +90,21 @@
 
     <div id="message"></div>
 
+    <div class="note">
+      Your Student ID is linked to this phone after your first attendance.
+      Always use the same phone and browser, and keep Location turned on.
+    </div>
+
   </div>
 </div>
 
 <script>
 
-// >>> APNA APPS SCRIPT /exec URL YAHAN DAALO <<<
+// Apps Script web app /exec URL
 const API_URL = "https://script.google.com/macros/s/AKfycbyrP5gHvprPlUMnk8owZ6cV7wYu2ftKVXtJjYs_i1P3FfvOdMp-oVuKN1aZKWh1oVDkNg/exec";
 
-// Ye page Google ke bahar hai, isliye normal URL params kaam karte hain
+const DEVICE_KEY = "prowexa_device_id";
+
 const params = new URLSearchParams(window.location.search);
 const sessionId = params.get("session");
 const token = params.get("token");
@@ -107,16 +115,34 @@ function showMessage(message, type) {
   el.className = type || "";
 }
 
+// A random ID saved in this browser, used to identify the student's phone
+function getDeviceId() {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+
+    if (!id) {
+      id = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : "d-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+
+    return id;
+  } catch (e) {
+    return "";
+  }
+}
+
 if (!sessionId || !token) {
   document.getElementById("submitBtn").disabled = true;
-  showMessage("Invalid QR code. Please scan the classroom QR again.", "error");
+  showMessage("Invalid QR code. Please scan the classroom QR code again.", "error");
 }
 
 function submitAttendance() {
   const studentId = document.getElementById("studentId").value.trim();
 
   if (!sessionId || !token) {
-    showMessage("Invalid QR code. Please scan the classroom QR again.", "error");
+    showMessage("Invalid QR code. Please scan the classroom QR code again.", "error");
     return;
   }
 
@@ -125,42 +151,44 @@ function submitAttendance() {
     return;
   }
 
+  const deviceId = getDeviceId();
+
+  if (!deviceId) {
+    showMessage(
+      "Your browser is blocking storage (private mode).\nPlease open this link in normal Chrome or Safari.",
+      "error"
+    );
+    return;
+  }
+
   const button = document.getElementById("submitBtn");
   button.disabled = true;
   button.innerText = "Submitting...";
-  showMessage("Please wait while your attendance is verified...", "");
-
-  showMessage("Getting your location... Please allow location permission.", "");
+  showMessage("Getting your location... Please allow location access.", "");
 
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(
       function (pos) {
         showMessage("Verifying your attendance...", "");
-        sendAttendance(
-          studentId,
-          pos.coords.latitude,
-          pos.coords.longitude,
-          pos.coords.accuracy
-        );
+        sendAttendance(studentId, pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, deviceId);
       },
       function () {
-        // Location na mile to bhi bhejo - agar class me location ON hai
-        // to server "Location is required" error dega
-        sendAttendance(studentId, "", "", "");
+        // Send without location; the server rejects it if the class requires location
+        sendAttendance(studentId, "", "", "", deviceId);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   } else {
-    sendAttendance(studentId, "", "", "");
+    sendAttendance(studentId, "", "", "", deviceId);
   }
 }
 
-function sendAttendance(studentId, latitude, longitude, accuracy) {
+function sendAttendance(studentId, latitude, longitude, accuracy, deviceId) {
   const button = document.getElementById("submitBtn");
 
   fetch(API_URL, {
     method: "POST",
-    // text/plain rakhne se CORS preflight nahi hota (Apps Script ke liye zaroori)
+    // text/plain avoids a CORS preflight request (required for Apps Script)
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({
       session: sessionId,
@@ -168,13 +196,14 @@ function sendAttendance(studentId, latitude, longitude, accuracy) {
       studentId: studentId,
       latitude: latitude,
       longitude: longitude,
-      accuracy: accuracy
+      accuracy: accuracy,
+      deviceId: deviceId
     })
   })
     .then(function (res) { return res.json(); })
     .then(function (data) {
       if (!data.ok) {
-        throw new Error(data.error || "Something went wrong.");
+        throw new Error(data.error || "Something went wrong. Please try again.");
       }
 
       const r = data.result;
