@@ -64,6 +64,8 @@
       line-height: 1.5;
     }
 
+    .hidden { display: none; }
+
     .note { font-size: 13px; color: #6b7280; margin-top: 14px; line-height: 1.4; text-align: center; }
 
     .brand { text-align: center; color: #2563eb; font-weight: bold; }
@@ -75,7 +77,7 @@
 <div class="container">
   <div class="card">
 
-    <div class="brand">Shine TCS</div>
+    <div class="brand">PROWEXA</div>
     <h1 style="text-align:center">📚 Attendance</h1>
 
     <div class="info">
@@ -90,8 +92,8 @@
 
     <div id="message"></div>
 
-    <div class="note">
-      Please keep Location turned on and allow location access.
+    <div class="note hidden" id="locNote">
+      Location check is ON for this class. Please turn on Location and allow location access.
     </div>
 
   </div>
@@ -112,9 +114,26 @@ function showMessage(message, type) {
   el.className = type || "";
 }
 
+// Does this session require location? (asked once when the page opens)
+let locationRequired = true; // safe default if the check fails
+
 if (!sessionId || !token) {
   document.getElementById("submitBtn").disabled = true;
   showMessage("Invalid QR code. Please scan the classroom QR code again.", "error");
+} else {
+  fetch(API_URL + "?api=session&session=" + encodeURIComponent(sessionId))
+    .then(function (res) { return res.json(); })
+    .then(function (data) {
+      if (data.ok) {
+        locationRequired = data.result.locationRequired;
+      }
+      if (locationRequired) {
+        document.getElementById("locNote").classList.remove("hidden");
+      }
+    })
+    .catch(function () {
+      document.getElementById("locNote").classList.remove("hidden");
+    });
 }
 
 function submitAttendance() {
@@ -133,6 +152,13 @@ function submitAttendance() {
   const button = document.getElementById("submitBtn");
   button.disabled = true;
   button.innerText = "Submitting...";
+  // Location check OFF: submit without asking for location
+  if (!locationRequired) {
+    showMessage("Verifying your attendance...", "");
+    sendAttendance(studentId, "", "", "");
+    return;
+  }
+
   showMessage("Getting your location... Please allow location access.", "");
 
   if (navigator.geolocation) {
